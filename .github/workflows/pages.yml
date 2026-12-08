@@ -27,7 +27,7 @@ jobs:
         run: |
           mkdir -p _site/assets
           cp index.html _site/
-          cp assets/motion.min.js _site/assets/
+          cp -R assets _site/
       - name: Configure Pages
         uses: actions/configure-pages@v5
       - name: Upload artifact
