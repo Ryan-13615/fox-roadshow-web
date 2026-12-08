@@ -2454,6 +2454,68 @@ if(motion){
     return true;
   }
 
+  const FOX_STRENGTH = 0.61;
+  const clamp = (value, min = 0, max = 1) => Math.max(min, Math.min(max, value));
+  const smoothstep = (a, b, value) => {
+    const x = clamp((value - a) / (b - a));
+    return x * x * (3 - 2 * x);
+  };
+  let maskPixels = null, maskWidth = 0, maskHeight = 0;
+  let maskInk = 0, maskPale = 0, maskPink = 0;
+
+  // The selected hand-drawn tab-mine artwork is sampled offscreen only. No
+  // image, outline, extra visible canvas or additional character point is drawn.
+  function sampleMask(u, v){
+    maskInk = 0; maskPale = 0; maskPink = 0;
+    if(!maskPixels || u < 0 || v < 0 || u > maskWidth - 1 || v > maskHeight - 1) return 0;
+    const x0 = Math.floor(u), y0 = Math.floor(v);
+    const x1 = Math.min(x0 + 1, maskWidth - 1), y1 = Math.min(y0 + 1, maskHeight - 1);
+    const fx = u - x0, fy = v - y0;
+    const alpha = (x, y) => maskPixels[(y * maskWidth + x) * 4 + 3] / 255;
+    const top = alpha(x0, y0) * (1 - fx) + alpha(x1, y0) * fx;
+    const bottom = alpha(x0, y1) * (1 - fx) + alpha(x1, y1) * fx;
+    const sampleX = Math.max(0, Math.min(maskWidth - 1, Math.round(u)));
+    const sampleY = Math.max(0, Math.min(maskHeight - 1, Math.round(v)));
+    const index = (sampleY * maskWidth + sampleX) * 4;
+    if(maskPixels[index + 3] > 64){
+      const red = maskPixels[index], green = maskPixels[index + 1], blue = maskPixels[index + 2];
+      const luminance = red * 0.2126 + green * 0.7152 + blue * 0.0722;
+      maskInk = clamp((150 - luminance) / 95);
+      maskPale = clamp((luminance - 185) / 60);
+      maskPink = red > 180 && blue > 140 && red - green > 25 && blue - green > 10
+        ? clamp((red - green) / 100) : 0;
+    }
+    return top * (1 - fy) + bottom * fy;
+  }
+
+  function foxInfluence(x, y, w, h, t){
+    if(!maskPixels) return 0;
+    const size = Math.min(w * 0.62, h * 0.70);
+    const progress = ((t + 30) % 44) / 44;
+    const centerX = -size * 0.7 + progress * (w + size * 1.4);
+    const centerY = h * 0.50 + Math.sin(t * 0.12) * h * 0.025;
+    const left = centerX - size / 2, top = centerY - size / 2;
+    const u = (x - left) / size * maskWidth;
+    const v = (y - top) / size * maskHeight;
+    const fade = smoothstep(0, 0.12, progress) * (1 - smoothstep(0.88, 1, progress));
+    return sampleMask(u, v) * fade;
+  }
+
+  const maskImage = new Image();
+  maskImage.onload = () => {
+    try{
+      const sampler = document.createElement('canvas');
+      sampler.width = maskImage.naturalWidth;
+      sampler.height = maskImage.naturalHeight;
+      const samplerContext = sampler.getContext('2d', {willReadFrequently:true});
+      samplerContext.drawImage(maskImage, 0, 0);
+      maskWidth = sampler.width;
+      maskHeight = sampler.height;
+      maskPixels = samplerContext.getImageData(0, 0, maskWidth, maskHeight).data;
+    }catch(_){ maskPixels = null; }
+  };
+  maskImage.src = 'assets/fox-mask.png';
+
   function draw(c, t){
     if(!c.__ctx) return;
     const ctx = c.__ctx, w = c.__w, h = c.__h;
@@ -2468,12 +2530,18 @@ if(motion){
           Math.sin((cc + r) * 0.12 + t * 0.45) +
           Math.sin(Math.hypot(cc - cols * 0.5, r - rows * 0.5) * 0.16 - t * 0.55)
         ) / 4; // [-1, 1]
-        const v = (n + 1) / 2; // [0, 1]
-        if(v < 0.22) continue;
+        const base = (n + 1) / 2; // [0, 1]
+        const x = cc * CELL, y = r * CELL;
+        const mask = foxInfluence(x, y, w, h, t) * FOX_STRENGTH;
+        const flow = (Math.sin(cc * 0.29 - t * 1.05 + Math.sin(r * 0.16 + t * 0.38)) + 1) / 2;
+        const interior = mask * ((flow - 0.5) * 0.16 + maskInk * 0.24 - maskPale * 0.14 + maskPink * 0.06);
+        const v = clamp(base + mask * (0.46 + (1 - base) * 0.16) + interior);
+        const cutoff = 0.22 - mask * 0.23;
+        if(v < cutoff) continue;
         const idx = Math.min(PALETTE.length - 1, Math.floor(v * PALETTE.length));
         const ch = PALETTE[idx];
         if(ch === ' ') continue;
-        const alpha = 0.08 + (v - 0.22) * 0.55;
+        const alpha = 0.08 + (v - cutoff) * 0.55;
         ctx.fillStyle = `rgba(255,255,255,${alpha.toFixed(3)})`;
         ctx.fillText(ch, cc * CELL, r * CELL);
       }
