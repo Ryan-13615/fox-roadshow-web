@@ -7,9 +7,9 @@
   const FONT_SIZE = 13;
   const FOX_STRENGTH = 0.61;
   const LAYOUTS = [
-    { size: 0.58, x: 0.72, y: 0.52, dx: 0.025, dy: 0.018, phase: 0 },
-    { size: 0.30, x: 0.23, y: 0.23, dx: 0.018, dy: 0.016, phase: 13 },
-    { size: 0.24, x: 0.47, y: 0.79, dx: 0.028, dy: 0.014, phase: 26 }
+    { size: 0.72, y: 0.50, phase: 0 },
+    { size: 0.28, y: 0.22, speed: 0.12, phase: 1.2 },
+    { size: 0.24, y: 0.79, speed: 0.10, phase: 3.4 }
   ];
   const clamp = (value, min = 0, max = 1) => Math.max(min, Math.min(max, value));
   let maskPixels = null, maskWidth = 0, maskHeight = 0;
@@ -40,20 +40,47 @@
     return top * (1 - fy) + bottom * fy;
   }
 
+  function measureTextRight(canvas) {
+    const slide = canvas.closest('.slide');
+    if (!slide) return canvas.__w * 0.42;
+    const canvasRect = canvas.getBoundingClientRect();
+    const elements = slide.querySelectorAll('h1[data-anim="title"], h2.kpi-thin, .lead[data-anim="lead"], .half.b-accent .t-body');
+    let right = canvasRect.left;
+    elements.forEach(element => {
+      const range = document.createRange();
+      range.selectNodeContents(element);
+      for (const rect of range.getClientRects()) right = Math.max(right, rect.right);
+      range.detach();
+    });
+    return clamp(right - canvasRect.left, 0, canvasRect.width * 0.58);
+  }
+
   function layoutFor(canvas, t) {
-    const config = LAYOUTS[Number(canvas.dataset.foxSlot) || 0];
+    const slot = Number(canvas.dataset.foxSlot) || 0;
+    const config = LAYOUTS[slot];
     const w = canvas.__w, h = canvas.__h;
     const margin = CELL;
+
+    if (slot === 0) {
+      const textRight = Number.isFinite(canvas.__textRight) ? canvas.__textRight : w * 0.42;
+      const freeWidth = Math.max(1, w - textRight);
+      const gap = Math.min(56, freeWidth * 0.12);
+      const size = Math.max(0, Math.min(w * 0.72, h * 0.72, freeWidth - gap * 2, w - margin * 2, h - margin * 2));
+      const centerX = textRight + freeWidth / 2;
+      const centerY = h * 0.50;
+      const half = size / 2;
+      return { size, centerX, centerY, left: centerX - half, top: centerY - half, right: centerX + half, bottom: centerY + half };
+    }
+
     const size = Math.max(0, Math.min(w * config.size, h * config.size, w - margin * 2, h - margin * 2));
     const half = size / 2;
-    const phase = config.phase;
     const minX = half + margin, maxX = w - half - margin;
     const minY = half + margin, maxY = h - half - margin;
-    const desiredX = config.x * w + Math.sin(t * 0.11 + phase) * config.dx * w;
-    const desiredY = config.y * h + Math.sin(t * 0.09 + phase * 0.7) * config.dy * h;
-    const centerX = minX <= maxX ? clamp(desiredX, minX, maxX) : w / 2;
+    const travel = 0.5 + 0.5 * Math.sin(t * config.speed * 1.8 + config.phase);
+    const centerX = minX <= maxX ? minX + travel * (maxX - minX) : w / 2;
+    const desiredY = config.y * h + Math.sin(t * 0.09 + config.phase * 0.7) * h * 0.018;
     const centerY = minY <= maxY ? clamp(desiredY, minY, maxY) : h / 2;
-    return { size, left: centerX - half, top: centerY - half, right: centerX + half, bottom: centerY + half };
+    return { size, centerX, centerY, left: centerX - half, top: centerY - half, right: centerX + half, bottom: centerY + half };
   }
 
   function setup(canvas) {
@@ -64,6 +91,7 @@
     canvas.height = Math.round(rect.height * dpr);
     canvas.__w = rect.width;
     canvas.__h = rect.height;
+    canvas.__textRight = measureTextRight(canvas);
     const context = canvas.getContext('2d');
     context.setTransform(dpr, 0, 0, dpr, 0, 0);
     const mono = (getComputedStyle(document.documentElement).getPropertyValue('--mono') || 'JetBrains Mono, monospace').trim();
@@ -155,11 +183,15 @@
   // Read-only diagnostics used by layout verification; every result must be complete.
   window.__foxDensityInspect = (time = lastT) => canvases.map(canvas => {
     const layout = layoutFor(canvas, time);
+    const slot = Number(canvas.dataset.foxSlot) || 0;
+    const textRight = Number.isFinite(canvas.__textRight) ? canvas.__textRight : null;
     return {
-      slot: Number(canvas.dataset.foxSlot) || 0,
+      slot,
       width: canvas.__w,
       height: canvas.__h,
       ...layout,
+      leftGap: slot === 0 && textRight !== null ? layout.left - textRight : null,
+      rightGap: slot === 0 ? canvas.__w - layout.right : null,
       complete: layout.left >= 0 && layout.top >= 0 && layout.right <= canvas.__w && layout.bottom <= canvas.__h
     };
   });
