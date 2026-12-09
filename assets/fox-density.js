@@ -66,8 +66,12 @@
       const freeWidth = Math.max(1, w - textRight);
       const gap = Math.min(56, freeWidth * 0.12);
       const size = Math.max(0, Math.min(w * 0.72, h * 0.72, freeWidth - gap * 2, w - margin * 2, h - margin * 2));
-      const centerX = textRight + freeWidth / 2;
-      const centerY = h * 0.50;
+      const centerX = clamp(
+        textRight + freeWidth / 2 - Math.min(32, w * 0.025),
+        size / 2 + margin,
+        w - size / 2 - margin
+      );
+      const centerY = h * 0.46;
       const half = size / 2;
       return { size, centerX, centerY, left: centerX - half, top: centerY - half, right: centerX + half, bottom: centerY + half };
     }
